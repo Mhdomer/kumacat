@@ -1,6 +1,6 @@
 id           = "mhdomer/kumacat"
 name         = "KumaCat"
-version      = "2.1.0"
+version      = "2.1.1"
 plugin_api   = 43
 author       = "Mhdomer"
 license      = "MIT AND Apache-2.0"
@@ -105,6 +105,13 @@ key              = "sleep_enabled"
 type             = "bool"
 label_key        = "settings.sleep_enabled.label"
 description_key  = "settings.sleep_enabled.description"
+default          = true
+
+[[setting]]
+key              = "use_sleep_pose"
+type             = "bool"
+label_key        = "settings.use_sleep_pose.label"
+description_key  = "settings.use_sleep_pose.description"
 default          = true
 
 [[setting]]

@@ -82,6 +82,7 @@ local catSize = noctalia.getConfig("cat_size") or 24
 local speedMultiplier = math.clamp(tonumber(noctalia.getConfig("speed_multiplier")) or 1.0, 0.5, 2.0)
 local showMetricPercent = noctalia.getConfig("show_metric_percent") or false
 local sleepEnabled = noctalia.getConfig("sleep_enabled") ~= false
+local useSleepPose = noctalia.getConfig("use_sleep_pose") ~= false
 local sleepThreshold = noctalia.getConfig("sleep_threshold") or 5
 local turboThreshold = noctalia.getConfig("turbo_threshold") or 75
 local enableOverheatAlert = noctalia.getConfig("enable_overheat_alert") ~= false
@@ -201,6 +202,9 @@ end
 
 local function currentVisual(pace)
   local runner = activeRunner()
+  if pace == "sleep" and useSleepPose and runner.hasNativeSleep and runner.sleep then
+    return runner.sleep, nil, 1
+  end
   local idx = pace == "sleep" and 1 or (((frameIndex - 1) % #runner.frames) + 1)
   if runner.kind == "sprite" then
     return nil, runner.frames[idx], runner.aspect or 1
@@ -406,6 +410,7 @@ function onConfigChanged()
   speedMultiplier = math.clamp(tonumber(noctalia.getConfig("speed_multiplier")) or 1.0, 0.5, 2.0)
   showMetricPercent = noctalia.getConfig("show_metric_percent") or false
   sleepEnabled = noctalia.getConfig("sleep_enabled") ~= false
+  useSleepPose = noctalia.getConfig("use_sleep_pose") ~= false
   sleepThreshold = noctalia.getConfig("sleep_threshold") or 5
   turboThreshold = noctalia.getConfig("turbo_threshold") or 75
   enableOverheatAlert = noctalia.getConfig("enable_overheat_alert") ~= false

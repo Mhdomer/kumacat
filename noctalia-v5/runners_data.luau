@@ -48,6 +48,7 @@ local RUNNERS = {
     id = "classic-cat",
     name = "Classic Cat",
     kind = "font",
+    hasNativeSleep = true,
     sleep = "\u{E02F}",
     frames = { "\u{E02A}", "\u{E02B}", "\u{E02C}", "\u{E02D}", "\u{E02E}" },
   },

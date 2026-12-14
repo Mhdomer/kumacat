@@ -36,6 +36,7 @@ All settings live in Plugin Settings (accessible from Settings -> Plugins -> Kum
 | `speed_multiplier` | `double` | `1.0` | Scale animation speed up or down (0.5x to 2.0x). |
 | `show_metric_percent` | `bool` | `false` | Display the active metric percentage (or temperature in °C) next to the runner. |
 | `sleep_enabled` | `bool` | `true` | Pause animation at zero FPS after 12 seconds below `sleep_threshold`. |
+| `use_sleep_pose` | `bool` | `true` | Show a runner's dedicated sleeping pose (such as Classic Cat) when idle; runners without a dedicated sleep pose freeze on frame 1. |
 | `sleep_threshold` | `int` | `5` | Load percentage below which the runner enters idle sleep (0 to 25). |
 | `turbo_threshold` | `int` | `75` | Load percentage at which the runner enters turbo sprint pace (50 to 100). |
 | `enable_overheat_alert` | `bool` | `true` | Send a desktop notification via `noctalia.notify()` if load stays at or above `turbo_threshold` for 30 seconds. |
