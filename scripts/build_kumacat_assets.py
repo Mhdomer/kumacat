@@ -1,4 +1,6 @@
+import argparse
 import json
+import math
 import shutil
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
@@ -7,10 +9,61 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 V4_DIR = Path("/mnt/data/Projects/kumacat")
 V5_DIR = Path("/mnt/data/Projects/community-plugins/kumacat")
-FONT_FILENAME = "kumacat-v3.ttf"
-FONT_FAMILY = "KumaCatV3"
+FONT_FILENAME = "kumacat-v5.ttf"
+FONT_FAMILY = "KumaCatV5"
 OUT_FONT = V5_DIR / "fonts" / FONT_FILENAME
 OUT_LUAU = V5_DIR / "runners_data.luau"
+DEFAULT_PREVIEW_PATH = V4_DIR / "out" / "zzz_ttf_smoke.png"
+
+
+def make_cartoon_z_contour(cx: float, cy: float, size: float, angle_deg: float):
+    # Bold cartoon Z polygon, CW winding in y-up coordinates for TrueType outer contour.
+    # 0.28 bar thickness stays >= 1px even at small bar font sizes (16px-24px).
+    pts = [
+        (-0.44,  0.48),
+        ( 0.46,  0.48),
+        ( 0.46,  0.20),
+        (-0.04, -0.20),
+        ( 0.46, -0.20),
+        ( 0.46, -0.48),
+        (-0.46, -0.48),
+        (-0.46, -0.20),
+        ( 0.04,  0.20),
+        (-0.44,  0.20),
+    ]
+    rad = math.radians(angle_deg)
+    ca, sa = math.cos(rad), math.sin(rad)
+    return [
+        (int(round(cx + (x * ca - y * sa) * size)), int(round(cy + (x * sa + y * ca) * size)))
+        for x, y in pts
+    ]
+
+
+def build_zzz_frames(num_frames: int = 8, box_w: int = 640, box_h: int = 840, y_offset: int = 10):
+    # 3 staggered bold Z letters rising diagonally up-and-right with crisp air gap
+    # between letters at 16px-24px bar sizes and all 3 Zs visible on every frame.
+    # Advancing phase by 1/(3*num_frames) per frame gives a seamless 8-frame loop.
+    frames = []
+    for f in range(num_frames):
+        contours = []
+        for k in range(3):
+            t = (f / float(3 * num_frames) + k / 3.0) % 1.0
+            y_up = y_offset + (0.09 + t * 0.80) * box_h
+            x_pos = (0.14 + t * 0.68 + 0.04 * math.sin(t * 2.0 * math.pi)) * box_w
+            if t < 0.72:
+                scale = 0.145 + (t / 0.72) * 0.155
+            else:
+                scale = 0.30 - ((t - 0.72) / 0.28) * 0.145
+            angle = -10.0 + 18.0 * math.sin(t * math.pi)
+            contours.append(make_cartoon_z_contour(x_pos, y_up, scale * box_h, angle))
+        frames.append((contours, box_w))
+    return frames
+
+
+def contours_xmin(contours) -> int:
+    if not contours:
+        return 0
+    return min(pt[0] for c in contours for pt in c)
 
 
 def trace_mask_to_contours(img: Image.Image, target_h: int = 800, y_offset: int = 25):
@@ -113,13 +166,28 @@ def utf8_escape(cp: int) -> str:
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Compile KumaCat font and Luau runner catalog.")
+    parser.add_argument(
+        "--preview",
+        type=Path,
+        default=DEFAULT_PREVIEW_PATH,
+        help="Output path for the 8-frame zZz smoke preview PNG.",
+    )
+    args = parser.parse_args()
+
     meta = json.loads((V4_DIR / "runners.json").read_text(encoding="utf-8"))
     runners = [r for r in meta["runners"] if r["id"] != "pixel-cat"]
 
-    glyph_order = [".notdef"]
-    cmap = {}
-    glyphs_contours = {}
-    metrics = {".notdef": (500, 0)}
+    # Include 'H' (height 850) so Noctalia's Pango cap-height measurement centers
+    # y=[25,825] runners symmetrically in TextFixedHeight mode, and U+200B zero-width
+    # space so two-codepoint labels opt out of single-PUA tight-ink re-centering.
+    glyph_order = [".notdef", "H", "zwsp"]
+    cmap = {0x0048: "H", 0x200B: "zwsp"}
+    glyphs_contours = {
+        "H": [[(0, 0), (0, 850), (500, 850), (500, 0)]],
+        "zwsp": [],
+    }
+    metrics = {".notdef": (500, 0), "H": (500, 0), "zwsp": (0, 0)}
 
     next_cp = 0xE000
 
@@ -135,7 +203,10 @@ def main():
         rname = r["displayName"]
         rtype = r["type"]
         fc = r["frameCount"]
+        tags = r.get("tags") or []
         src_dir = V4_DIR / "runners" / rid
+        first_img = Image.open(src_dir / "frame-0.png")
+        aspect = first_img.size[0] / float(first_img.size[1])
 
         if rtype == "monochrome":
             frame_cps = []
@@ -148,21 +219,21 @@ def main():
                 glyph_order.append(gname)
                 cmap[cp] = gname
                 glyphs_contours[gname] = contours
-                metrics[gname] = (adv, 0)
+                metrics[gname] = (adv, contours_xmin(contours))
                 frame_cps.append(cp)
 
             luau_entries.append({
                 "id": rid,
                 "name": rname,
                 "kind": "font",
+                "aspect": aspect,
+                "tags": tags,
                 "frames": frame_cps,
             })
         else:
             dst_dir = v5_runners_dir / rid
             dst_dir.mkdir(parents=True, exist_ok=True)
             frame_paths = []
-            first_img = Image.open(src_dir / "frame-0.png")
-            aspect = first_img.size[0] / float(first_img.size[1])
             for i in range(fc):
                 src_p = src_dir / f"frame-{i}.png"
                 dst_p = dst_dir / f"frame-{i}.png"
@@ -174,8 +245,21 @@ def main():
                 "name": rname,
                 "kind": "sprite",
                 "aspect": aspect,
+                "tags": tags,
                 "frames": frame_paths,
             })
+
+    # Add 8 seamless floating cartoon Zzz vector glyphs
+    zzz_cps = []
+    for idx, (contours, adv) in enumerate(build_zzz_frames(8)):
+        gname = f"sleep_zzz_{idx}"
+        cp = next_cp
+        next_cp += 1
+        glyph_order.append(gname)
+        cmap[cp] = gname
+        glyphs_contours[gname] = contours
+        metrics[gname] = (adv, contours_xmin(contours))
+        zzz_cps.append(cp)
 
     fb = FontBuilder(1000, isTTF=True)
     fb.setupGlyphOrder(glyph_order)
@@ -201,7 +285,15 @@ def main():
         "familyName": FONT_FAMILY,
         "styleName": "Regular",
     })
-    fb.setupOS2(sTypoAscender=850, sTypoDescender=-150, usWinAscent=850, usWinDescent=150)
+    fb.setupOS2(
+        version=4,
+        sTypoAscender=850,
+        sTypoDescender=-150,
+        usWinAscent=850,
+        usWinDescent=150,
+        sCapHeight=850,
+        sxHeight=500,
+    )
     fb.setupPost()
 
     OUT_FONT.parent.mkdir(parents=True, exist_ok=True)
@@ -223,12 +315,15 @@ def main():
     ]
     for e in luau_entries:
         escaped_name = e["name"].replace("\\", "\\\\").replace('"', '\\"')
+        tags_str = ", ".join(f'"{t}"' for t in e["tags"])
         if e["kind"] == "font":
             frames_str = ", ".join(f'"{utf8_escape(cp)}"' for cp in e["frames"])
             lines.append("  {")
             lines.append(f'    id = "{e["id"]}",')
             lines.append(f'    name = "{escaped_name}",')
             lines.append('    kind = "font",')
+            lines.append(f'    aspect = {e["aspect"]:.4f},')
+            lines.append(f"    tags = {{ {tags_str} }},")
             lines.append(f"    frames = {{ {frames_str} }},")
             lines.append("  },")
         else:
@@ -238,6 +333,7 @@ def main():
             lines.append(f'    name = "{escaped_name}",')
             lines.append('    kind = "sprite",')
             lines.append(f'    aspect = {e["aspect"]:.4f},')
+            lines.append(f"    tags = {{ {tags_str} }},")
             lines.append(f"    frames = {{ {frames_str} }},")
             lines.append("  },")
     lines.append("}")
@@ -247,29 +343,39 @@ def main():
     lines.append("  BY_ID[runner.id] = runner")
     lines.append("end")
     lines.append("")
+    zzz_str = ", ".join(f'"{utf8_escape(cp)}"' for cp in zzz_cps)
     lines.append("return {")
     lines.append("  list = RUNNERS,")
     lines.append("  byId = BY_ID,")
+    lines.append(f"  zzzFrames = {{ {zzz_str} }},")
     lines.append("}")
     lines.append("")
 
     OUT_LUAU.write_text("\n".join(lines), encoding="utf-8")
-    print(f"Wrote {OUT_LUAU} ({len(luau_entries)} runners: {font_count} font, {sprite_count} color)")
+    print(f"Wrote {OUT_LUAU} ({len(luau_entries)} runners: {font_count} font, {sprite_count} color, {len(zzz_cps)} zzz frames)")
 
-    # Visual smoke preview of the 8 new monochrome runners
-    new_mono_ids = {"alien-wave", "cutting-chai", "dogeza", "formula-car", "penguin", "reindeer-sleigh", "sisyphus", "stick-figure"}
-    test_font = ImageFont.truetype(str(OUT_FONT), 36)
-    canvas = Image.new("RGBA", (820, 100), (30, 30, 40, 255))
+    # Visual smoke preview of the 8 floating Zzz glyphs next to Classic Cat at 24px (bar size) and 36px
+    f24 = ImageFont.truetype(str(OUT_FONT), 24)
+    f21 = ImageFont.truetype(str(OUT_FONT), 21)
+    f36 = ImageFont.truetype(str(OUT_FONT), 36)
+    f32 = ImageFont.truetype(str(OUT_FONT), 32)
+    classic_cp = next(e["frames"][0] for e in luau_entries if e["id"] == "classic-cat")
+    cell_w = 104
+    canvas = Image.new("RGBA", (16 + len(zzz_cps) * cell_w, 136), (24, 24, 34, 255))
     draw = ImageDraw.Draw(canvas)
-    x = 12
-    for e in luau_entries:
-        if e["id"] in new_mono_ids and e["kind"] == "font":
-            ch = chr(e["frames"][0])
-            draw.text((x, 26), ch, font=test_font, fill=(140, 200, 255, 255))
-            x += 100
-    preview_path = Path("/home/mhdomar/.gemini/antigravity/brain/a1a8adb6-a83a-4c5b-898e-e99fc81ff2cb/scratch/new_runners_smoke.png")
-    canvas.save(preview_path)
-    print(f"Saved new runners preview to {preview_path}")
+    for i, zcp in enumerate(zzz_cps):
+        ox = 12 + i * cell_w
+        # Top row: 36px preview
+        draw.rectangle([ox - 4, 8, ox + cell_w - 10, 68], outline=(48, 52, 68, 255))
+        draw.text((ox + 2, 18), chr(classic_cp), font=f36, fill=(140, 200, 255, 255))
+        draw.text((ox + 56, 20), chr(zcp), font=f32, fill=(185, 195, 220, 255))
+        # Bottom row: actual 24px bar size
+        draw.rectangle([ox - 4, 78, ox + cell_w - 10, 126], outline=(48, 52, 68, 255))
+        draw.text((ox + 12, 88), chr(classic_cp), font=f24, fill=(140, 200, 255, 255))
+        draw.text((ox + 49, 89), chr(zcp), font=f21, fill=(185, 195, 220, 255))
+    args.preview.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(args.preview)
+    print(f"Saved zZz font smoke preview to {args.preview}")
 
 
 if __name__ == "__main__":
